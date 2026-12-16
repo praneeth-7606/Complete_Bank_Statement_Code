@@ -28,4 +28,13 @@ async def init_db():
             models.ChatMessage,
         ]
     )
+
+    # Enforce case-insensitive-unique emails at the database level (emails are
+    # normalized to lowercase before storage). Tolerate failure so a legacy
+    # database with duplicate accounts can still boot until it is cleaned up.
+    try:
+        await database["users"].create_index("email", unique=True, name="uniq_users_email")
+    except Exception as exc:
+        print(f"WARNING: could not create unique email index: {exc}")
+
     print("Database connection initialized with authentication support.")

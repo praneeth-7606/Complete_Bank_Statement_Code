@@ -62,8 +62,10 @@ def _validate_pdf_upload(upload: UploadFile, content: bytes) -> None:
         document = fitz.open(stream=content, filetype="pdf")
         pages = len(document)
         document.close()
-        if pages < 1 or pages > settings.MAX_UPLOAD_PAGES:
-            raise HTTPException(status_code=413, detail="PDF page count is outside the allowed limit")
+        if pages < 1:
+            raise HTTPException(status_code=400, detail="Unable to read the uploaded PDF")
+        if pages > settings.MAX_UPLOAD_PAGES:
+            raise HTTPException(status_code=413, detail="PDF page count exceeds the maximum allowed limit")
     except HTTPException:
         raise
     except Exception:
@@ -209,9 +211,15 @@ async def observability_middleware(request: Request, call_next):
         reset_trace(token)
 
 # Add CORS middleware to allow frontend access
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+_cors_origins = [
+    "https://bank-statement-frontend-blush.vercel.app",
+    "https://bank-statement-frontend-praneeth-7606s-projects.vercel.app",
+    "https://bank-statement-analyzer-two.vercel.app"
+]
+if settings.APP_ENV.strip().lower() != "production":
+    # Local development origins. Set APP_ENV=production on hosted deployments
+    # to keep only the real frontend origins.
+    _cors_origins = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://localhost:3001",
@@ -219,10 +227,11 @@ app.add_middleware(
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:59206",
-        "https://bank-statement-frontend-blush.vercel.app",
-        "https://bank-statement-frontend-praneeth-7606s-projects.vercel.app",
-        "https://bank-statement-analyzer-two.vercel.app"
-    ],
+    ] + _cors_origins
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -235,11 +244,6 @@ rag_pipeline = AgenticRAGPipeline()
 app.include_router(auth_router)
 app.include_router(investment_router)
 app.include_router(observability_router)
-
-# Test endpoint to verify CORS
-@app.get("/test-cors")
-async def test_cors():
-    return {"message": "CORS is working!", "status": "ok"}
 
 # SSE endpoint for streaming logs
 @app.get("/stream-logs/{upload_id}")
@@ -779,6 +783,15 @@ async def process_statement(
             }
         }
         
+    except HTTPException as he:
+        # Validation/auth/duplicate errors keep their real 4xx status instead of
+        # being wrapped in a 200 "failed" response.
+        if reserved_upload:
+            reserved_upload.status = "failed"
+            reserved_upload.error_message = str(he.detail)
+            await reserved_upload.save()
+        await log_streamer.add_log(streaming_id, f"[FAIL] {he.detail}", "error", 100)
+        raise
     except Exception as e:
         logger.error(f"Error in /process-statement/: {str(e)}", exc_info=True)
         if reserved_upload:
@@ -992,20 +1005,6 @@ async def get_all_statements(current_user: models.User = Depends(auth_utils.get_
             "message": str(e),
             "statements": []
         }
-
-@app.get("/_debug/my-uploads")
-async def _debug_my_uploads(
-    current_user: models.User = Depends(auth_utils.get_current_user),
-):
-    uploads = await models.Upload.find(
-        models.Upload.user_id == current_user.user_id
-    ).to_list()
-    return {
-        "user_id": str(current_user.user_id),
-        "n": len(uploads),
-        "ids": [(u.upload_id, str(u.id)) for u in uploads],
-    }
-
 
 @app.get("/statement/{upload_id}")
 async def get_statement_details(
@@ -1634,7 +1633,7 @@ async def update_transaction_category(
         raise
     except Exception as e:
         logger.error(f"Error updating transaction category: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to update category: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to update category")
 
 
 @app.delete("/statement/{upload_id}")
@@ -1702,7 +1701,7 @@ async def delete_statement(
         raise
     except Exception as e:
         logger.error(f"Error deleting statement {upload_id}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to delete statement: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to delete statement")
 
 
 @app.delete("/api/account/purge")
@@ -1769,4 +1768,4 @@ async def purge_my_data(
         raise
     except Exception as e:
         logger.error(f"Error purging account data: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to purge data: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to purge account data")

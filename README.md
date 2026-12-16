@@ -155,7 +155,7 @@ The frontend normally runs at `http://localhost:5173` and the API at `http://loc
 
 ## Main API routes
 
-Authentication: `POST /signup`, `POST /login`, `POST /refresh`, `GET /me`, `POST /logout`.
+Authentication: `POST /signup`, `POST /login`, `POST /refresh` (JSON body `{"refresh_token": "..."}`), `GET /me`, `POST /logout` (revokes previously issued access and refresh tokens).
 
 Statements: `POST /process-statement/`, `POST /process-multiple-statements/`, `GET /statements/`, `GET /statement/{upload_id}`, `GET /background-status/{upload_id}`, `DELETE /statement/{upload_id}`, `GET /stream-logs/{upload_id}`.
 
@@ -176,7 +176,7 @@ The telemetry layer is intentionally fail-open: a MongoDB or instrumentation err
 ## Verification
 
 ```powershell
-# Backend
+# Backend (tests default to in-memory MongoDB + dummy provider keys; no secrets needed)
 cd backend
 uv run python -m compileall -q app tests
 uv run pytest -q tests
@@ -186,6 +186,11 @@ cd ../frontend
 npm run lint
 npm run build
 ```
+
+Booting the real API still requires `MONGO_URI`, `SECRET_KEY`, and at least one
+LLM provider key (`GEMINI_API_KEY`, `GROQ_API_KEY`, or `ZAI_API_KEY`); importing
+`app.main` initializes the chat/RAG pipeline at startup. Set `APP_ENV=production`
+on hosted deployments so CORS only allows the Vercel frontend origins.
 
 Full API verification requires MongoDB and valid provider credentials. Expand coverage with authenticated API tests, OCR fixtures, provider-failure simulations, duplicate uploads, authorization-isolation tests, and upload-to-chat end-to-end tests.
 

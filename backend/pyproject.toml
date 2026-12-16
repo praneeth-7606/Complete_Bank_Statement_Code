@@ -1,5 +1,5 @@
 [project]
-name = "drug-alter"
+name = "financial-statement-analyzer"
 version = "0.1.0"
 description = "AI-powered financial statement processing system"
 requires-python = ">=3.11"
