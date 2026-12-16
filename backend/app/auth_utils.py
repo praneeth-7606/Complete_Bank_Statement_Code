@@ -105,6 +105,10 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
     user = await models.User.find_one(models.User.user_id == user_id)
     if user is None:
         raise credentials_exception
+
+    # Tokens issued before logout carry a stale version (or none, treated as 0).
+    if int(payload.get("ver", 0)) != int(getattr(user, "token_version", 0) or 0):
+        raise credentials_exception
     
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
@@ -114,8 +118,9 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
 
 def create_tokens_for_user(user: models.User) -> dict:
     """Create access and refresh tokens for a user"""
-    access_token = create_access_token(data={"sub": str(user.user_id)})
-    refresh_token = create_refresh_token(data={"sub": str(user.user_id)})
+    version = int(getattr(user, "token_version", 0) or 0)
+    access_token = create_access_token(data={"sub": str(user.user_id), "ver": version})
+    refresh_token = create_refresh_token(data={"sub": str(user.user_id), "ver": version})
     
     return {
         "access_token": access_token,

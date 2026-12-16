@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Upload as UploadIcon, X, FileText, Lock, Loader2, Bell, BellOff, CheckCircle, AlertCircle, Zap, Database } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
-import { statementAPI, statementsAPI } from '../services/api'
+import { statementAPI, statementsAPI, getApiErrorMessage } from '../services/api'
 import LogViewer from '../components/LogViewer'
 import EnhancedResultsCard from '../components/upload/EnhancedResultsCard'
 import notificationManager from '../utils/notifications'
@@ -246,7 +246,7 @@ const Upload = () => {
     } catch (error) {
       console.error('Upload error:', error)
       toast.dismiss('multi-upload') // Dismiss loading toast if it exists
-      const message = error.response?.data?.detail || error.message || 'Failed to process statement(s)'
+      const message = getApiErrorMessage(error, 'Failed to process statement(s)')
       toast.error(message)
       setFatalError(message)
       setShowLogs(false)

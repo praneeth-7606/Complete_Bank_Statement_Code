@@ -25,6 +25,12 @@ const Signup = () => {
       return
     }
 
+    // bcrypt only supports 72 bytes; validate here so users get a clear message.
+    if (new TextEncoder().encode(password).length > 72) {
+      toast.error('Password must be 72 bytes or fewer')
+      return
+    }
+
     setLoading(true)
 
     const result = await signup(email, password, fullName)
@@ -255,10 +261,11 @@ const Signup = () => {
                     placeholder="••••••••"
                     required
                     minLength={8}
+                    maxLength={72}
                   />
                 </div>
                 <p className="auth-muted text-xs mt-2 font-medium">
-                  ✓ Must be at least 8 characters
+                  ✓ Must be 8 to 72 characters
                 </p>
               </motion.div>
 

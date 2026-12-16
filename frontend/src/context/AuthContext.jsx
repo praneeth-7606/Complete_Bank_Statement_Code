@@ -1,7 +1,7 @@
 import { createContext, useState, useContext, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
-import { API_BASE_URL } from '../services/api'
+import { API_BASE_URL, refreshSession, getApiErrorMessage } from '../services/api'
 import { clearAllChatNamespaces } from '../hooks/useChatSession'
 
 const AuthContext = createContext(null)
@@ -53,13 +53,23 @@ export const AuthProvider = ({ children }) => {
           setUser(response.data)
           setToken(storedToken)
         } catch (error) {
-          // Only clear tokens if it's an auth error (401), not connection error
+          // Access token likely expired: try the stored refresh token once.
           if (error.response && error.response.status === 401) {
-            console.error('Auth token invalid:', error)
-            localStorage.removeItem('access_token')
-            localStorage.removeItem('refresh_token')
-            setToken(null)
-            setUser(null)
+            try {
+              const refreshed = await refreshSession()
+              const retry = await authApi.get('/auth/me', {
+                headers: { Authorization: `Bearer ${refreshed.access_token}` },
+                timeout: AUTH_REQUEST_TIMEOUT_MS
+              })
+              setUser(retry.data)
+              setToken(refreshed.access_token)
+            } catch (refreshError) {
+              console.error('Auth token invalid:', refreshError)
+              localStorage.removeItem('access_token')
+              localStorage.removeItem('refresh_token')
+              setToken(null)
+              setUser(null)
+            }
           } else {
             // Connection error - keep token, backend might be starting
             console.warn('Backend connection failed, will retry:', error.message)
@@ -91,7 +101,7 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data?.detail || 'Signup failed'
+        error: getApiErrorMessage(error, 'Signup failed')
       }
     }
   }
@@ -128,7 +138,7 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data?.detail || 'Login failed'
+        error: getApiErrorMessage(error, 'Login failed')
       }
     }
   }

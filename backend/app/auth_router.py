@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException, status, Depends
 from datetime import datetime
 import logging
+from pymongo.errors import DuplicateKeyError
 from . import models
 from . import auth_utils
 
@@ -44,11 +45,17 @@ async def signup(user_data: models.UserSignup):
         return tokens
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Signup error: {str(e)}", exc_info=True)
+    except DuplicateKeyError:
+        # Two concurrent signups raced past the existence check.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email already registered"
+        )
+    except Exception:
+        logger.exception("Signup error")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An error occurred during signup: {str(e)}"
+            detail="An error occurred during signup"
         )
 
 
@@ -96,11 +103,11 @@ async def login(credentials: models.UserLogin):
 
 
 @router.post("/refresh", response_model=models.TokenResponse)
-async def refresh_token(refresh_token: str):
+async def refresh_token(request: models.RefreshRequest):
     """Refresh access token using refresh token"""
     
     # Verify refresh token
-    payload = auth_utils.verify_token(refresh_token, "refresh")
+    payload = auth_utils.verify_token(request.refresh_token, "refresh")
     if not payload:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -113,7 +120,13 @@ async def refresh_token(refresh_token: str):
     if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found or inactive"
+            detail="Invalid refresh token"
+        )
+
+    if int(payload.get("ver", 0)) != int(getattr(user, "token_version", 0) or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token"
         )
     
     # Create new tokens
@@ -137,9 +150,7 @@ async def get_current_user_info(current_user: models.User = Depends(auth_utils.g
 
 @router.post("/logout")
 async def logout(current_user: models.User = Depends(auth_utils.get_current_user)):
-    """Logout current user (client should delete tokens)"""
-    
-    # In a production app, you might want to blacklist the token here
-    # For now, we just return success and let the client delete the token
-    
+    """Logout current user and revoke all previously issued tokens."""
+    current_user.token_version = int(getattr(current_user, "token_version", 0) or 0) + 1
+    await current_user.save()
     return {"message": "Successfully logged out"}

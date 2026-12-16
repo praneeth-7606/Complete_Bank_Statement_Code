@@ -22,6 +22,8 @@ class User(Document):
     # Account status
     is_active: bool = True
     is_verified: bool = False
+    # Incremented on logout so previously issued access/refresh tokens stop working.
+    token_version: int = 0
     
     # Timestamps
     created_at: datetime.datetime = Field(default_factory=datetime.datetime.utcnow)
@@ -299,16 +301,47 @@ class MultiStatementResponse(BaseModel):
 
 # --- Authentication Models ---
 
+def _normalize_email(value: EmailStr) -> str:
+    """Store and look up emails case-insensitively."""
+    return str(value).strip().lower()
+
+
 class UserSignup(BaseModel):
     """Model for user signup request"""
     email: EmailStr
     password: str = Field(..., min_length=8, description="Password must be at least 8 characters")
     full_name: str = Field(..., min_length=2, description="Full name is required")
 
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return _normalize_email(value)
+
+    @field_validator("password")
+    @classmethod
+    def password_within_bcrypt_limit(cls, value: str) -> str:
+        # bcrypt only accepts up to 72 bytes; reject longer passphrases with 422
+        # instead of letting hashing fail with a 500.
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 bytes long")
+        return value
+
+
 class UserLogin(BaseModel):
     """Model for user login request"""
     email: EmailStr
     password: str
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return _normalize_email(value)
+
+
+class RefreshRequest(BaseModel):
+    """Model for refresh-token request body"""
+    refresh_token: str = Field(..., min_length=1)
+
 
 class TokenResponse(BaseModel):
     """Model for token response"""
